@@ -16,3 +16,48 @@ model User {
 
   @@index([email])
 }
+
+model PendoAccount {
+  id         String         @id // e.g., "acct_elte_hu"
+  name       String
+  planLevel  String         // "Canvas_Core" | "Canvas_Plus" | "Canvas_Next"
+  createdAt  DateTime       @default(now())
+  visitors   PendoVisitor[]
+}
+
+model PendoVisitor {
+  id          String            @id // e.g., "vis_inst_042"
+  role        String            // "Admin" | "Instructor" | "Student"
+  language    String            @default("en")
+  accountId   String
+  account     PendoAccount      @relation(fields: [accountId], references: [id])
+  firstVisit  DateTime          @default(now())
+  lastVisit   DateTime          @default(now())
+  guideEvents PendoGuideEvent[]
+  trackEvents PendoTrackEvent[]
+}
+
+model PendoGuideEvent {
+  id            String       @id @default(cuid())
+  guideId       String       // e.g., "guide_rubric_v1_modal" | "guide_rubric_v2_chips"
+  visitorId     String
+  visitor       PendoVisitor @relation(fields: [visitorId], references: [id])
+  accountId     String
+  status        String       // Pendo statuses: Displayed, Advanced, Action_Taken, Completed, Close_Button_Clicked, Snoozed
+  stepNumber    Int          @default(1)
+  timeOnGuideMs Int?
+  pollResponse  String?
+  timestamp     DateTime     @default(now())
+}
+
+model PendoTrackEvent {
+  id             String       @id @default(cuid())
+  eventName      String       // e.g., "starter_prompt_clicked"
+  visitorId      String
+  visitor        PendoVisitor @relation(fields: [visitorId], references: [id])
+  accountId      String
+  properties     Json
+  isDirtyData    Boolean      @default(false)
+  validationNote String?
+  timestamp      DateTime     @default(now())
+}
