@@ -6,6 +6,43 @@ import { Send, Download, Loader2, Bot, User, ExternalLink, Headset } from "lucid
 import PendoReleaseBar from "@/components/PendoReleaseBar";
 import { pendoShim } from "@/lib/pendo-shim";
 
+function cleanAssistantText(raw: string): string {
+  return raw.replace(/!\[\]\(\$QR_IMAGE_\d+\$\)/g, "").trim();
+}
+
+function normalizeDocUrl(url: string): string {
+  // Prevent accidental double locale segments like /en/en/kb/...
+  return url.replace(/\/([a-z]{2})\/\1\//i, "/\$1/");
+}
+
+/**
+ * Prevents duplicate assistant text bubbles when a multi-step tool call
+ * emits a text part both before and after generate_doc_link.
+ */
+function getPrimaryAssistantTextIndex(parts: any[] | undefined): number {
+  if (!parts || parts.length === 0) return -1;
+
+  const textEntries = parts
+    .map((part, idx) => ({
+      idx,
+      text: part?.type === "text" ? cleanAssistantText(part.text ?? "") : "",
+    }))
+    .filter((entry) => entry.text.length > 0);
+
+  if (textEntries.length === 0) return -1;
+  if (textEntries.length === 1) return textEntries[0].idx;
+
+  const last = textEntries[textEntries.length - 1];
+  // Prefer the final post-tool answer when it's a real response; otherwise keep the longest complete answer
+  if (last.text.length >= 80) {
+    return last.idx;
+  }
+
+  return textEntries.reduce((best, curr) =>
+    curr.text.length >= best.text.length ? curr : best
+  ).idx;
+}
+
 export default function Home() {
   const { messages, sendMessage, status } = useChat();
 
@@ -27,7 +64,10 @@ export default function Home() {
     document.body.removeChild(link);
   };
 
-  const submitPromptText = async (rawText: string, source: "typed_input" | "guide_chip" = "typed_input") => {
+  const submitPromptText = async (
+    rawText: string,
+    source: "typed_input" | "guide_chip" = "typed_input"
+  ) => {
     const content = rawText.trim();
     if (!content || isLoading) return;
 
@@ -80,184 +120,195 @@ export default function Home() {
             </div>
           )}
 
-          {messages.map((m) => (
-            <div
-              key={m.id}
-              className={`flex items-start gap-3 ${
-                m.role === "user" ? "flex-row-reverse" : "flex-row"
-              }`}
-            >
+          {messages.map((m) => {
+            const primaryAssistantTextIdx =
+              m.role === "assistant" ? getPrimaryAssistantTextIndex(m.parts) : -1;
+
+            return (
               <div
-                className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${
-                  m.role === "user"
-                    ? "bg-blue-600 text-white"
-                    : "bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                key={m.id}
+                className={`flex items-start gap-3 ${
+                  m.role === "user" ? "flex-row-reverse" : "flex-row"
                 }`}
               >
-                {m.role === "user" ? <User size={16} /> : <Bot size={16} />}
-              </div>
+                <div
+                  className={`flex-shrink-0 w-8 h-8 rounded-full flex items-center justify-center ${
+                    m.role === "user"
+                      ? "bg-blue-600 text-white"
+                      : "bg-gray-200 dark:bg-gray-800 text-gray-700 dark:text-gray-300"
+                  }`}
+                >
+                  {m.role === "user" ? <User size={16} /> : <Bot size={16} />}
+                </div>
 
-              <div
-                className={`flex flex-col max-w-[80%] ${
-                  m.role === "user" ? "items-end" : "items-start"
-                }`}
-              >
-                {m.parts?.map((part: any, index: number) => {
-                  if (part.type === "text") {
-                    const cleanedText = part.text
-                      .replace(/!\[\]\(\$QR_IMAGE_\d+\$\)/g, "")
-                      .trim();
+                <div
+                  className={`flex flex-col max-w-[80%] ${
+                    m.role === "user" ? "items-end" : "items-start"
+                  }`}
+                >
+                  {m.parts?.map((part: any, index: number) => {
+                    if (part.type === "text") {
+                      if (m.role === "assistant" && index !== primaryAssistantTextIdx) {
+                        return null;
+                      }
 
-                    if (!cleanedText) return null;
+                      const cleanedText = cleanAssistantText(part.text ?? "");
+                      if (!cleanedText) return null;
 
-                    return (
-                      <div
-                        key={index}
-                        className={`px-4 py-3 rounded-2xl mb-2 ${
-                          m.role === "user"
-                            ? "bg-blue-600 text-white rounded-tr-none"
-                            : "bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border border-gray-100 dark:border-gray-700 rounded-tl-none shadow-sm"
-                        }`}
-                      >
-                        <p className="whitespace-pre-wrap text-sm leading-relaxed">
-                          {cleanedText}
-                        </p>
-                      </div>
-                    );
-                  }
-
-                  // Handle search_canvas
-                  const isSearchTool =
-                    part.type === "tool-search_canvas" ||
-                    (part.type === "tool-invocation" &&
-                      part.toolInvocation?.toolName === "search_canvas");
-
-                  if (isSearchTool) {
-                    const state = part.state ?? part.toolInvocation?.state;
-                    const isPending =
-                      state === "input-streaming" ||
-                      state === "input-available" ||
-                      state === "call";
-
-                    if (isPending) {
                       return (
-                        <div key={index} className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 bg-white/60 dark:bg-gray-800/60 px-3 py-2 rounded-xl mb-2 border border-gray-100 dark:border-gray-700 w-fit">
-                          <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
-                          Searching Canvas Community guides...
+                        <div
+                          key={index}
+                          className={`px-4 py-3 rounded-2xl mb-2 ${
+                            m.role === "user"
+                              ? "bg-blue-600 text-white rounded-tr-none"
+                              : "bg-white dark:bg-gray-800 text-gray-900 dark:text-gray-100 border border-gray-100 dark:border-gray-700 rounded-tl-none shadow-sm"
+                          }`}
+                        >
+                          <p className="whitespace-pre-wrap text-sm leading-relaxed">
+                            {cleanedText}
+                          </p>
                         </div>
                       );
                     }
-                    return null;
-                  }
 
-                  // Handle generate_doc_link
-                  const isDocLinkTool =
-                    part.type === "tool-generate_doc_link" ||
-                    (part.type === "tool-invocation" &&
-                      part.toolInvocation?.toolName === "generate_doc_link");
+                    // Handle search_canvas
+                    const isSearchTool =
+                      part.type === "tool-search_canvas" ||
+                      (part.type === "tool-invocation" &&
+                        part.toolInvocation?.toolName === "search_canvas");
 
-                  if (isDocLinkTool) {
-                    const state = part.state ?? part.toolInvocation?.state;
-                    const output = part.output ?? part.toolInvocation?.result;
-                    const isPending =
-                      state === "input-streaming" ||
-                      state === "input-available" ||
-                      state === "call";
+                    if (isSearchTool) {
+                      const state = part.state ?? part.toolInvocation?.state;
+                      const isPending =
+                        state === "input-streaming" ||
+                        state === "input-available" ||
+                        state === "call";
 
-                    return (
-                      <div key={index} className="mt-2 w-full">
-                        {isPending ? (
-                          <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800 px-4 py-3 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
-                            <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
-                            Generating documentation link & QR code...
-                          </div>
-                        ) : (
-                          <div className="flex flex-col items-center gap-3 bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm max-w-sm">
-                            {output?.success ? (
-                              <>
-                                <a
-                                  href={output.url}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="flex items-center gap-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline break-words text-center"
-                                >
-                                  {output.title || "Official Canvas Documentation"}
-                                  <ExternalLink size={14} className="shrink-0" />
-                                </a>
-
-                                <img
-                                  src={output.qrDataUrl}
-                                  alt="Canvas Documentation QR Code"
-                                  className="w-44 h-44 rounded-lg bg-white p-2 shadow-inner border border-gray-200"
-                                />
-
-                                <button
-                                  onClick={() =>
-                                    handleDownload(
-                                      output.qrDataUrl,
-                                      `${(output.title || "canvas-guide").replace(/\s+/g, "_")}.png`
-                                    )
-                                  }
-                                  className="flex items-center gap-2 px-4 py-2 w-full justify-center bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-xl text-xs font-medium transition-colors cursor-pointer"
-                                >
-                                  <Download size={14} />
-                                  Download QR Code
-                                </button>
-                              </>
-                            ) : (
-                              <div className="text-red-500 text-xs">
-                                Unable to generate documentation link and QR code.
-                              </div>
-                            )}
-                          </div>
-                        )}
-                      </div>
-                    );
-                  }
-
-                  // Handle escalate_to_human
-                  const isEscalateTool =
-                    part.type === "tool-escalate_to_human" ||
-                    (part.type === "tool-invocation" &&
-                      part.toolInvocation?.toolName === "escalate_to_human");
-
-                  if (isEscalateTool) {
-                    const state = part.state ?? part.toolInvocation?.state;
-                    const isPending =
-                      state === "input-streaming" ||
-                      state === "input-available" ||
-                      state === "call";
-
-                    if (isPending) return null;
-
-                    return (
-                      <div key={index} className="mt-2 w-full max-w-sm">
-                        <div className="bg-red-50 dark:bg-red-900/20 p-4 rounded-xl border border-red-200 dark:border-red-800/50 flex flex-col gap-3 items-center text-center shadow-sm">
-                          <Headset className="w-6 h-6 text-red-600 dark:text-red-400" />
-                          <p className="text-sm text-red-800 dark:text-red-200 font-medium">
-                            Connecting you to a human agent...
-                          </p>
-                          <button
-                            onClick={() => {
-                              pendoShim.track("human_escalation_clicked", {
-                                destination: "help_instructure_com",
-                              });
-                              window.open("https://help.instructure.com", "_blank");
-                            }}
-                            className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition-colors"
+                      if (isPending) {
+                        return (
+                          <div
+                            key={index}
+                            className="flex items-center gap-2 text-xs text-gray-500 dark:text-gray-400 bg-white/60 dark:bg-gray-800/60 px-3 py-2 rounded-xl mb-2 border border-gray-100 dark:border-gray-700 w-fit"
                           >
-                            Open Live Support
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  }
+                            <Loader2 className="w-3.5 h-3.5 animate-spin text-blue-500" />
+                            Searching Canvas Community guides...
+                          </div>
+                        );
+                      }
+                      return null;
+                    }
 
-                  return null;
-                })}
+                    // Handle generate_doc_link
+                    const isDocLinkTool =
+                      part.type === "tool-generate_doc_link" ||
+                      (part.type === "tool-invocation" &&
+                        part.toolInvocation?.toolName === "generate_doc_link");
+
+                    if (isDocLinkTool) {
+                      const state = part.state ?? part.toolInvocation?.state;
+                      const output = part.output ?? part.toolInvocation?.result;
+                      const isPending =
+                        state === "input-streaming" ||
+                        state === "input-available" ||
+                        state === "call";
+
+                      const safeUrl = output?.url ? normalizeDocUrl(output.url) : "";
+
+                      return (
+                        <div key={index} className="mb-2 w-full">
+                          {isPending ? (
+                            <div className="flex items-center gap-2 text-sm text-gray-500 dark:text-gray-400 bg-white dark:bg-gray-800 px-4 py-3 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm">
+                              <Loader2 className="w-4 h-4 animate-spin text-blue-500" />
+                              Generating documentation link & QR code...
+                            </div>
+                          ) : (
+                            <div className="flex flex-col items-center gap-3 bg-white dark:bg-gray-800 p-4 rounded-2xl border border-gray-100 dark:border-gray-700 shadow-sm max-w-sm">
+                              {output?.success ? (
+                                <>
+                                  <a
+                                    href={safeUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="flex items-center gap-2 text-sm font-medium text-blue-600 dark:text-blue-400 hover:underline break-words text-center"
+                                  >
+                                    {output.title || "Official Canvas Documentation"}
+                                    <ExternalLink size={14} className="shrink-0" />
+                                  </a>
+
+                                  <img
+                                    src={output.qrDataUrl}
+                                    alt="Canvas Documentation QR Code"
+                                    className="w-44 h-44 rounded-lg bg-white p-2 shadow-inner border border-gray-200"
+                                  />
+
+                                  <button
+                                    onClick={() =>
+                                      handleDownload(
+                                        output.qrDataUrl,
+                                        `${(output.title || "canvas-guide").replace(/\s+/g, "_")}.png`
+                                      )
+                                    }
+                                    className="flex items-center gap-2 px-4 py-2 w-full justify-center bg-blue-50 text-blue-600 dark:bg-blue-900/30 dark:text-blue-400 hover:bg-blue-100 dark:hover:bg-blue-900/50 rounded-xl text-xs font-medium transition-colors cursor-pointer"
+                                  >
+                                    <Download size={14} />
+                                    Download QR Code
+                                  </button>
+                                </>
+                              ) : (
+                                <div className="text-red-500 text-xs">
+                                  Unable to generate documentation link and QR code.
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    }
+
+                    // Handle escalate_to_human
+                    const isEscalateTool =
+                      part.type === "tool-escalate_to_human" ||
+                      (part.type === "tool-invocation" &&
+                        part.toolInvocation?.toolName === "escalate_to_human");
+
+                    if (isEscalateTool) {
+                      const state = part.state ?? part.toolInvocation?.state;
+                      const isPending =
+                        state === "input-streaming" ||
+                        state === "input-available" ||
+                        state === "call";
+
+                      if (isPending) return null;
+
+                      return (
+                        <div key={index} className="mt-2 w-full max-w-sm">
+                          <div className="bg-red-50 dark:bg-red-900/20 p-4 rounded-xl border border-red-200 dark:border-red-800/50 flex flex-col gap-3 items-center text-center shadow-sm">
+                            <Headset className="w-6 h-6 text-red-600 dark:text-red-400" />
+                            <p className="text-sm text-red-800 dark:text-red-200 font-medium">
+                              Connecting you to a human agent...
+                            </p>
+                            <button
+                              onClick={() => {
+                                pendoShim.track("human_escalation_clicked", {
+                                  destination: "help_instructure_com",
+                                });
+                                window.open("https://help.instructure.com", "_blank");
+                              }}
+                              className="flex items-center justify-center gap-2 w-full px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-lg text-xs font-semibold transition-colors"
+                            >
+                              Open Live Support
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    }
+
+                    return null;
+                  })}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
           <div ref={messagesEndRef} />
         </div>
 
