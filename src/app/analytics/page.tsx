@@ -36,9 +36,9 @@ export default async function AnalyticsDashboard() {
 
   return (
     <main className="mx-auto max-w-5xl space-y-8 p-6 text-slate-900">
-      <div className="flex items-center justify-between border-b pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-4 border-b pb-4">
         <div>
-          <h1 className="text-2xl font-bold">Robo_Panda · In-App Content & Pendo Telemetry</h1>
+          <h1 className="text-2xl font-bold">Robo_Panda · In-App Content &amp; Pendo Telemetry</h1>
           <p className="text-sm text-slate-600">
             Active Cohort: {visitorCount} Canvas Visitors across 3 Institutions (Core, Plus, Next)
           </p>
@@ -53,7 +53,18 @@ export default async function AnalyticsDashboard() {
 
       {/* 1. Content Iteration Comparison */}
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">1. Instructor Guide Iteration: V1 Modal vs. V2 Prompt Chips</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">
+            1. Instructor Guide Iteration: V1 Modal vs. V2 Prompt Chips
+          </h2>
+          <a
+            href="/api/pendo/export?type=guide_events"
+            download
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50"
+          >
+            ↓ Export Guide Events CSV
+          </a>
+        </div>
         <div className="grid gap-4 md:grid-cols-2">
           <div className="rounded-lg border border-rose-200 bg-rose-50/40 p-4">
             <span className="text-xs font-bold uppercase text-rose-700">Week 1 Baseline (V1)</span>
@@ -103,7 +114,16 @@ export default async function AnalyticsDashboard() {
 
       {/* 2. Customer Rollout Enablement */}
       <section className="rounded-lg border border-slate-200 bg-white p-4">
-        <h2 className="text-lg font-bold">2. Admin Enablement (&quot;Helping Customers Share&quot;)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">2. Admin Enablement (&quot;Helping Customers Share&quot;)</h2>
+          <a
+            href="/api/pendo/export?type=track_events"
+            download
+            className="rounded-md border border-slate-300 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 shadow-xs hover:bg-slate-50"
+          >
+            ↓ Export All Track Events CSV
+          </a>
+        </div>
         <p className="mt-1 text-sm text-slate-600">
           Canvas Admins who copied the pre-written Global Faculty Announcement template:{' '}
           <strong className="text-indigo-700">{adminCopies} Admins</strong> (`admin_rollout_copied`
@@ -113,7 +133,18 @@ export default async function AnalyticsDashboard() {
 
       {/* 3. Data Hygiene & Governance Audit */}
       <section className="space-y-3">
-        <h2 className="text-lg font-bold">3. Pendo Track Event Governance Audit (Dirty Data Caught)</h2>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-lg font-bold">
+            3. Pendo Track Event Governance Audit (Dirty Data Caught)
+          </h2>
+          <a
+            href="/api/pendo/export?type=dirty_audit"
+            download
+            className="rounded-md border border-rose-300 bg-rose-50 px-3 py-1.5 text-xs font-medium text-rose-700 shadow-xs hover:bg-rose-100"
+          >
+            ↓ Export Dirty Audit CSV
+          </a>
+        </div>
         <p className="text-sm text-slate-600">
           Automated validation checks incoming Track Events against Pendo schema rules (`snake_case`
           naming, no leading digits, no hyphens, no reserved `error` keys).
